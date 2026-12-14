@@ -6,8 +6,10 @@ on:
     types: [created]
   pull_request:
   push:
+    # Every branch builds, so a fix can be downloaded and tried before it is
+    # merged. Only v* tags publish a release (see the publish job).
     branches:
-      - master
+      - "**"
     tags:
       - "v*"
 
@@ -137,6 +139,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Installer build failed with exit code $LASTEXITCODE." }
           $hash = (Get-FileHash -Algorithm SHA256 'AirPlayServer-Setup-x64.exe').Hash.ToLowerInvariant()
           Set-Content -Path 'AirPlayServer-Setup-x64.sha256' -Value "$hash  AirPlayServer-Setup-x64.exe" -NoNewline
+
+      # The portable app on its own: GitHub zips an artifact for download, so
+      # this one unzips straight to a folder with AirPlayServer.exe in it.
+      - name: Upload portable app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: AirPlayServer-Portable-x64
+          if-no-files-found: error
+          retention-days: 7
+          path: ${{ env.STAGING_DIR }}
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
