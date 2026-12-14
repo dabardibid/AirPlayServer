@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Net.NetworkInformation;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -37,6 +38,9 @@ public partial class MainWindow : Window
     private static readonly TimeSpan EarlyDetailsWindow = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan RecentDropWindow = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan CleanFeedStartGrace = TimeSpan.FromSeconds(2);
+    // Network changes come in bursts (adapters going down and up, DHCP, IPv6
+    // addresses); the receiver registers again once they have settled.
+    private static readonly TimeSpan ReceiverRefreshDelay = TimeSpan.FromSeconds(5);
 
     private const int VkEscape = 0x1B;
     private const int VkF1 = 0x70;
@@ -46,6 +50,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer statsTimer;
     private readonly DispatcherTimer disconnectTimer;
     private readonly DispatcherTimer saveTimer;
+    private readonly DispatcherTimer receiverRefreshTimer;
     private readonly DispatcherTimer updateTimer;
     private UpdateInfo? pendingUpdate;
     private UpdateWindow? updatePrompt;
@@ -133,6 +138,12 @@ public partial class MainWindow : Window
             disconnectNotice = false;
             UpdateHome();
         };
+        receiverRefreshTimer = new DispatcherTimer { Interval = ReceiverRefreshDelay };
+        receiverRefreshTimer.Tick += (_, _) =>
+        {
+            receiverRefreshTimer.Stop();
+            RefreshReceiver();
+        };
         saveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         saveTimer.Tick += (_, _) =>
         {
@@ -195,6 +206,7 @@ public partial class MainWindow : Window
         UpdateStatsTimer();
         CheckFirewall();
         updateTimer.Start();
+        NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
         // Re-check after the user returns, e.g. from network settings.
         Activated += (_, _) =>
         {
@@ -204,6 +216,36 @@ public partial class MainWindow : Window
             }
         };
         return true;
+    }
+
+    // Raised on a thread-pool thread.
+    private void OnNetworkAddressChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(ScheduleReceiverRefresh);
+    }
+
+    // Each new event restarts the wait, so a burst ends in one restart.
+    private void ScheduleReceiverRefresh()
+    {
+        if (quitting)
+        {
+            return;
+        }
+        receiverRefreshTimer.Stop();
+        receiverRefreshTimer.Start();
+    }
+
+    // AirPlayCore restarts the receiver only while no sender is connected or
+    // waiting for a PIN, so a session is never cut off; the request waits.
+    private void RefreshReceiver()
+    {
+        if (quitting)
+        {
+            return;
+        }
+        App.LogInfo("network", "network or power change; registering the receiver again");
+        Native.RestartReceiver();
+        CheckFirewall();
     }
 
     private async void CheckForUpdates()
@@ -341,6 +383,8 @@ public partial class MainWindow : Window
         // every window closed it would otherwise keep running unseen.
         try
         {
+            NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
+            receiverRefreshTimer.Stop();
             statsTimer.Stop();
             disconnectTimer.Stop();
             saveTimer.Stop();
@@ -1387,6 +1431,12 @@ public partial class MainWindow : Window
             ConstrainPipRect((int)wParam, (Win32.Rect*)lParam);
             handled = true;
             return 1;
+        }
+        // After sleep the Bonjour record can still look registered while the
+        // network under it changed; registering again makes the PC show up.
+        if (message == Win32.WmPowerBroadcast && (int)wParam == Win32.PbtApmResumeAutomatic)
+        {
+            ScheduleReceiverRefresh();
         }
         return 0;
     }

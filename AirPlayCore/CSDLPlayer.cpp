@@ -1405,9 +1405,11 @@ void CSDLPlayer::applyReceiverSettings()
 		InterlockedExchange(&m_restartRequested, 0);
 	}
 
-	// An explicit restart (after Bonjour restarts) re-registers the receiver
-	// with its current settings.
-	if (!m_bConnected && InterlockedExchange(&m_restartRequested, 0) == 1) {
+	// An explicit restart (after Bonjour restarts, a network change or a
+	// resume from sleep) re-registers the receiver with its current settings.
+	// Like a settings change it waits for a session or PIN prompt to end.
+	if (!m_bConnected && !isPinApprovalActive() &&
+		InterlockedExchange(&m_restartRequested, 0) == 1) {
 		requestServerStart(m_activePinEnabled, m_activeDisplayWidth, m_activeDisplayHeight);
 	}
 

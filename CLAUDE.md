@@ -129,6 +129,7 @@ WPF Fluent theme (`ThemeMode="System"` in `App.xaml`, follows light/dark). Share
 
 - AirPlay ports: 5001 (RAOP), 7001 (mirroring) — hardcoded in `CAirServer::start`
 - Receiver restart after name/PIN/resolution changes: 1 s debounce, only while idle
+- Receiver re-registration after resume from sleep or a network address change: 5 s debounce (`MainWindow.ScheduleReceiverRefresh`), only while idle and no PIN prompt is open
 - Cursor auto-hide over the video: 5000 ms
 
 ## Quality Presets

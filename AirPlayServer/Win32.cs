@@ -10,6 +10,8 @@ internal static unsafe partial class Win32
     public const uint MbIconAsterisk = 0x40;
     public const int SwRestore = 9;
     public const int WmSizing = 0x0214;
+    public const int WmPowerBroadcast = 0x0218;
+    public const int PbtApmResumeAutomatic = 0x0012;
     public const uint MonitorDefaultToNearest = 2;
     public const uint SwpNoZOrder = 0x0004;
     public const uint SwpNoActivate = 0x0010;

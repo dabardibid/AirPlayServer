@@ -53,9 +53,14 @@ public partial class App : Application
     // Unexpected errors go to the debug log, if there is one (see --debug).
     internal static void LogError(string category, object error)
     {
+        LogInfo(category, error.ToString() ?? "");
+    }
+
+    internal static void LogInfo(string category, string message)
+    {
         if (debugLogging)
         {
-            Native.DebugWrite(category, error.ToString() ?? "");
+            Native.DebugWrite(category, message);
         }
     }
 
