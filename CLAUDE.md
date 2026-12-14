@@ -131,6 +131,7 @@ WPF Fluent theme (`ThemeMode="System"` in `App.xaml`, follows light/dark). Share
 - Receiver restart after name/PIN/resolution changes: 1 s debounce, only while idle
 - Receiver re-registration after resume from sleep or a network address change: 5 s debounce (`MainWindow.ScheduleReceiverRefresh`), only while idle and no PIN prompt is open
 - Cursor auto-hide over the video: 5000 ms
+- Mirror data connection (`raop_rtp_mirror.c`): closed after 20 s with no new bytes (not a total time per packet); after a lost connection the session ends if the sender has not reconnected within 15 s (120 s for the first connection, unlimited while the sender is paused)
 
 ## Quality Presets
 

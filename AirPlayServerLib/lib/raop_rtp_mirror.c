@@ -19,8 +19,18 @@
 #include "stream.h"
 
 #define MAX_MIRROR_PAYLOAD_SIZE (8 * 1024 * 1024)
-#define MIRROR_STREAM_RECEIVE_TIMEOUT_MS 5000
+/* How long a packet may go without a single new byte before the data
+ * connection counts as dead. Wi-Fi can stall for several seconds and then
+ * recover on its own; the sender does not reopen a connection the receiver
+ * closed, so closing it too early freezes the picture for good. A sender that
+ * is really gone is also caught by TCP keep-alive (5 s idle, 1 s probes). */
+#define MIRROR_STREAM_STALL_TIMEOUT_MS 20000
+/* How long the sender has to open the first data connection. */
 #define MIRROR_STREAM_RECONNECT_GRACE_MS 120000
+/* How long to wait for a new data connection after one was lost while the
+ * sender was not paused. Senders rarely reconnect; ending the session soon
+ * lets the user cast again instead of watching a frozen picture. */
+#define MIRROR_STREAM_LOST_GRACE_MS 15000
 #define MIRROR_TIMING_RESPONSE_TIMEOUT_MS 300
 #define MIRROR_TIMING_PROBE_INTERVAL_SECONDS 3
 #define MIRROR_TIMING_TIMEOUT_REPORT_INTERVAL 10
@@ -87,12 +97,14 @@ mirror_is_running(raop_rtp_mirror_t *mirror)
 
 /* Read one complete protocol field without allowing a half-delivered TCP frame
  * to block the mirror thread forever. Network-path changes (notably enabling a
- * VPN on the sender) can leave an established socket with no more bytes. */
+ * VPN on the sender) can leave an established socket with no more bytes. The
+ * limit counts from the last byte received, so a large frame on a slow but
+ * working link is never cut off. */
 static int
 mirror_recv_exact(raop_rtp_mirror_t *mirror, socket_handle_t socket_fd,
     unsigned char *buffer, int length)
 {
-    const uint64_t deadline = mirror_now_ms() + MIRROR_STREAM_RECEIVE_TIMEOUT_MS;
+    uint64_t deadline = mirror_now_ms() + MIRROR_STREAM_STALL_TIMEOUT_MS;
     int offset = 0;
 
     if (mirror == NULL || socket_fd == SOCKET_HANDLE_INVALID || buffer == NULL || length < 0) {
@@ -116,7 +128,7 @@ mirror_recv_exact(raop_rtp_mirror_t *mirror, socket_handle_t socket_fd,
         if (ready == 0) {
             if (mirror_now_ms() >= deadline) {
                 logger_log(mirror->logger, LOGGER_WARNING,
-                    "Mirror TCP read timed out after %d ms", MIRROR_STREAM_RECEIVE_TIMEOUT_MS);
+                    "Mirror TCP stream stalled: no data for %d ms", MIRROR_STREAM_STALL_TIMEOUT_MS);
                 return -1;
             }
             continue;
@@ -134,6 +146,7 @@ mirror_recv_exact(raop_rtp_mirror_t *mirror, socket_handle_t socket_fd,
             return -1;
         }
         offset += received;
+        deadline = mirror_now_ms() + MIRROR_STREAM_STALL_TIMEOUT_MS;
     }
     return 0;
 }
@@ -322,7 +335,7 @@ mirror_stream_reset(mirror_stream_t *stream, const char *reason)
         reason, stream->connection_generation, stream->sender_paused);
     closesocket(stream->stream_fd);
     stream->stream_fd = SOCKET_HANDLE_INVALID;
-    stream->reconnect_deadline_ms = stream->sender_paused ? 0 : mirror_now_ms() + MIRROR_STREAM_RECONNECT_GRACE_MS;
+    stream->reconnect_deadline_ms = stream->sender_paused ? 0 : mirror_now_ms() + MIRROR_STREAM_LOST_GRACE_MS;
     stream->pts_base = 0;
     if (mirror->callbacks.session_event) {
         mirror->callbacks.session_event(mirror->callbacks.cls, RAOP_EVENT_MIRROR_TRANSPORT_LOST);
